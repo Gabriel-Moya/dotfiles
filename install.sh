@@ -54,6 +54,22 @@ package_files() {
   find "$REPO_DIR/$1" -mindepth 1 ! -type d -printf '%P\0'
 }
 
+backup_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/backup/$(date +%Y%m%d-%H%M%S)"
+
+# Stow does not replace a file that it did not link, so move it to the backup.
+back_up() {
+  local package="$1" file
+  while IFS= read -r -d '' file; do
+    # -e is false for a broken link, which is also in the way.
+    if [[ ! -e "$HOME/$file" && ! -L "$HOME/$file" ]] || [[ "$HOME/$file" -ef "$REPO_DIR/$package/$file" ]]; then
+      continue
+    fi
+    mkdir -p "$(dirname "$backup_dir/$file")"
+    mv -T -- "$HOME/$file" "$backup_dir/$file"
+    printf 'Moved %s to %s\n' "$HOME/$file" "$backup_dir/$file"
+  done < <(package_files "$package")
+}
+
 # Without --no-folding, Stow links a whole folder when it does not exist in the
 # home directory yet. Everything an app saves there, even credentials, would
 # then be written to this repository.
@@ -72,6 +88,7 @@ link_package() {
 
 for package in "${packages[@]}"; do
   printf '==> %s\n' "$package"
+  back_up "$package"
   if ! link_package "$package"; then
     printf 'Package %s failed.\n' "$package" >&2
     exit 1

@@ -85,6 +85,33 @@ install shell tests
 check "an unknown name stops before anything is linked" \
   "1 Unknown package: tests. Available packages: app shell " "$status $output $(home_files)"
 
+use_home existing
+mkdir -p "$home/.config/app"
+echo "my shell" > "$home/.shellrc"
+echo "my app" > "$home/.config/app/settings"
+echo "my other file" > "$home/.config/app/other"
+ln -s missing "$home/.broken"
+install
+backups=("$home"/.local/state/dotfiles/backup/*)
+check "existing files are replaced by links" "0 repository repository" \
+  "$status $(sed 's/.* //' "$home/.shellrc" "$home/.config/app/settings" | paste -sd ' ')"
+check "existing files are moved to one backup, with the same paths" "1
+my shell
+my app" "${#backups[@]}
+$(cat "${backups[0]}/.shellrc" "${backups[0]}/.config/app/settings")"
+check "files that no package has stay where they are" "my other file missing" \
+  "$(cat "$home/.config/app/other") $(readlink "$home/.broken")"
+
+install
+backups=("$home"/.local/state/dotfiles/backup/*)
+check "a second run makes no backup" "0 1" "$status ${#backups[@]}"
+
+use_home broken
+ln -s missing "$home/.shellrc"
+install shell
+check "a broken link is moved too" "0 ../repo/shell/.shellrc missing" \
+  "$status $(readlink "$home/.shellrc" "$home"/.local/state/dotfiles/backup/*/.shellrc | paste -sd ' ')"
+
 use_home ignored
 mkdir "$repo/ignored"
 touch "$repo/ignored/.gitignore"
