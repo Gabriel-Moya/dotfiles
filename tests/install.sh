@@ -115,9 +115,11 @@ check "a broken link is moved too" "0 ../repo/shell/.shellrc missing" \
 use_home ignored
 mkdir "$repo/ignored"
 touch "$repo/ignored/.gitignore"
+echo "my gitignore" > "$home/.gitignore"
 install
 check "a file that Stow skips is an error" "1 true" \
   "$status $([[ "$output" == *"$home/.gitignore was not linked."* ]] && echo true)"
+check "after an error, the moved file is back" "my gitignore" "$(cat "$home/.gitignore")"
 rm -r "$repo/ignored"
 
 use_home without-stow

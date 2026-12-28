@@ -56,9 +56,13 @@ package_files() {
 
 backup_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/backup/$(date +%Y%m%d-%H%M%S)"
 
+# The files of the current package that were moved to the backup.
+moved=()
+
 # Stow does not replace a file that it did not link, so move it to the backup.
 back_up() {
   local package="$1" file
+  moved=()
   while IFS= read -r -d '' file; do
     # -e is false for a broken link, which is also in the way.
     if [[ ! -e "$HOME/$file" && ! -L "$HOME/$file" ]] || [[ "$HOME/$file" -ef "$REPO_DIR/$package/$file" ]]; then
@@ -66,8 +70,18 @@ back_up() {
     fi
     mkdir -p "$(dirname "$backup_dir/$file")"
     mv -T -- "$HOME/$file" "$backup_dir/$file"
+    moved+=("$file")
     printf 'Moved %s to %s\n' "$HOME/$file" "$backup_dir/$file"
   done < <(package_files "$package")
+}
+
+# Puts the moved files back, over the links that were created before the error.
+restore() {
+  local file
+  for file in "${moved[@]}"; do
+    mv -fT -- "$backup_dir/$file" "$HOME/$file"
+    printf 'Restored %s\n' "$HOME/$file"
+  done
 }
 
 # Without --no-folding, Stow links a whole folder when it does not exist in the
@@ -90,6 +104,7 @@ for package in "${packages[@]}"; do
   printf '==> %s\n' "$package"
   back_up "$package"
   if ! link_package "$package"; then
+    restore
     printf 'Package %s failed.\n' "$package" >&2
     exit 1
   fi
