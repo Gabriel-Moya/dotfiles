@@ -1,0 +1,94 @@
+#!/bin/bash
+# Checks what install.sh links in the home directory. A copy of install.sh runs
+# with fake packages and a temporary home directory, so your files are not
+# touched. It needs GNU Stow and a regular user account.
+# Usage: bash tests/install.sh
+
+set -euo pipefail
+
+repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+
+repo="$tmp/repo"
+mkdir -p "$repo/shell" "$repo/app/.config/app" "$repo/tests"
+cp "$repo_dir/install.sh" "$repo/install.sh"
+echo "shell from the repository" > "$repo/shell/.shellrc"
+echo "app from the repository" > "$repo/app/.config/app/settings"
+touch "$repo/tests/not-a-package"
+
+failures=0
+output=""
+status=0
+home=""
+
+# Each case has its own home directory, $tmp/<case>.
+use_home() {
+  home="$tmp/$1"
+  mkdir -p "$home"
+}
+
+# install: keeps the status and the output.
+install() {
+  status=0
+  output="$(env -u XDG_STATE_HOME HOME="$home" bash "$repo/install.sh" 2>&1)" || status=$?
+}
+
+# check <description> <expected> <actual>
+check() {
+  if [[ "$2" == "$3" ]]; then
+    printf 'ok: %s\n' "$1"
+  else
+    printf 'FAILED: %s\n--- expected\n%s\n--- actual\n%s\n--- output of install.sh (status %s)\n%s\n' \
+      "$1" "$2" "$3" "$status" "$output" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+# Prints every file and link in the home directory, with the target of each link.
+home_files() {
+  (cd "$home" && find . ! -type d -printf '%P -> %l\n' | sort)
+}
+
+all_links=".config/app/settings -> ../../../repo/app/.config/app/settings
+.shellrc -> ../repo/shell/.shellrc"
+
+use_home new
+install
+check "every package is linked in a new home directory" "0
+$all_links" "$status
+$(home_files)"
+
+install
+check "a second run changes nothing" "0
+$all_links" "$status
+$(home_files)"
+
+echo "secret" > "$home/.config/app/credentials"
+check "what an app saves next to a link stays out of the repository" "app/.config/app/settings" \
+  "$(cd "$repo" && find app -type f)"
+
+use_home ignored
+mkdir "$repo/ignored"
+touch "$repo/ignored/.gitignore"
+install
+check "a file that Stow skips is an error" "1 true" \
+  "$status $([[ "$output" == *"$home/.gitignore was not linked."* ]] && echo true)"
+rm -r "$repo/ignored"
+
+use_home without-stow
+mkdir "$tmp/bin"
+ln -s "$(command -v dirname)" "$tmp/bin/dirname"
+status=0
+output="$(PATH="$tmp/bin" HOME="$home" "$BASH" "$repo/install.sh" 2>&1)" || status=$?
+check "without Stow, it says what to install" \
+  "1 GNU Stow was not found. Install it first (on Fedora: sudo dnf install stow)." "$status $output"
+
+use_home root
+status=0
+output="$(HOME="$home" unshare -r bash "$repo/install.sh" 2>&1)" || status=$?
+check "root is refused" "1 Run without sudo: the files are linked in your own home directory." "$status $output"
+
+if [[ "$failures" -gt 0 ]]; then
+  exit 1
+fi
