@@ -1,0 +1,6 @@
+# Load the default compose sequences for the current locale.
+include "%L"
+
+# Cedilla on the US international layout: ' + c = ç
+<dead_acute> <c> : "ç" ccedilla
+<dead_acute> <C> : "Ç" Ccedilla
