@@ -28,10 +28,10 @@ use_home() {
   mkdir -p "$home"
 }
 
-# install: keeps the status and the output.
+# install [install.sh arguments...]: keeps the status and the output.
 install() {
   status=0
-  output="$(env -u XDG_STATE_HOME HOME="$home" bash "$repo/install.sh" 2>&1)" || status=$?
+  output="$(env -u XDG_STATE_HOME HOME="$home" bash "$repo/install.sh" "$@" 2>&1)" || status=$?
 }
 
 # check <description> <expected> <actual>
@@ -67,6 +67,23 @@ $(home_files)"
 echo "secret" > "$home/.config/app/credentials"
 check "what an app saves next to a link stays out of the repository" "app/.config/app/settings" \
   "$(cd "$repo" && find app -type f)"
+
+use_home chosen
+install shell
+check "only the chosen package is linked" "0
+.shellrc -> ../repo/shell/.shellrc" "$status
+$(home_files)"
+
+use_home completed
+install shell/
+check "a name completed by the shell is accepted" "0
+.shellrc -> ../repo/shell/.shellrc" "$status
+$(home_files)"
+
+use_home typo
+install shell tests
+check "an unknown name stops before anything is linked" \
+  "1 Unknown package: tests. Available packages: app shell " "$status $output $(home_files)"
 
 use_home ignored
 mkdir "$repo/ignored"

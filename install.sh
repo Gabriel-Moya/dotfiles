@@ -3,7 +3,8 @@
 # Links the files of each package into your home directory with GNU Stow. Every
 # folder in this repository except tests is a package, and its files have the
 # same paths they have in the home directory.
-# Usage: ./install.sh
+# Usage: ./install.sh [package...]
+# Without arguments, every package is linked.
 
 set -euo pipefail
 trap 'printf "Error on line %s. Installation stopped.\n" "$LINENO" >&2' ERR
@@ -20,11 +21,31 @@ if ! command -v stow > /dev/null; then
   exit 1
 fi
 
-packages=()
+all_packages=()
 for dir in "$REPO_DIR"/*/; do
   name="$(basename "$dir")"
   if [[ "$name" != tests ]]; then
-    packages+=("$name")
+    all_packages+=("$name")
+  fi
+done
+
+# The shell completes a folder name with a slash at the end.
+packages=("${@%/}")
+if [[ ${#packages[@]} -eq 0 ]]; then
+  packages=("${all_packages[@]}")
+fi
+
+# Check every name first, so a typo stops before anything is linked.
+for package in "${packages[@]}"; do
+  known=false
+  for available in "${all_packages[@]}"; do
+    if [[ "$package" == "$available" ]]; then
+      known=true
+    fi
+  done
+  if [[ "$known" == false ]]; then
+    printf 'Unknown package: %s. Available packages: %s\n' "$package" "${all_packages[*]}" >&2
+    exit 1
   fi
 done
 
